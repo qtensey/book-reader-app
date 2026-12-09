@@ -58,6 +58,21 @@ export function App() {
     ? books.find((b) => b.id === activeBookId) ?? null
     : null
 
+  useEffect(() => {
+    const themeColor = activeBook
+      ? settings.theme === 'dark'
+        ? '#1e293b'
+        : settings.theme === 'sepia'
+          ? '#ede1c6'
+          : '#f8fafc'
+      : '#ffffff'
+
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (meta) meta.content = themeColor
+    document.documentElement.style.backgroundColor = themeColor
+    document.body.style.backgroundColor = activeBook ? themeColor : '#f8fafc'
+  }, [activeBook, settings.theme])
+
   if (activeBook) {
     if (activeBook.format === 'epub') {
       return (
