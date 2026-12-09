@@ -20,6 +20,9 @@ html,
 body,
 #root {
   height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   margin: 0;
   padding: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -863,7 +866,64 @@ input {
   }
 
   .library-header {
-    padding: 12px 14px;
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .library-brand {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .library-brand h1 {
+    font-size: 17px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .library-actions {
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .library-actions .btn-secondary {
+    padding: 8px 9px;
+  }
+
+  .library-actions .btn-primary {
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+
+  .library-main {
+    padding: 14px 12px 36px;
+  }
+
+  .toolbar-top .search-bar {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .toolbar-controls {
+    width: 100%;
+  }
+
+  .sort-select-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sort-select-wrap .toolbar-select {
+    width: 100%;
   }
 
   .books-grid {

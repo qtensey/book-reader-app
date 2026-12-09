@@ -353,7 +353,9 @@ export function Library({ books, onOpenBook, onRefresh }: LibraryProps) {
             onClick={() => fileInputRef.current?.click()}
           >
             <Plus size={18} />
-            <span>Добавить книгу</span>
+            <span>
+              Добавить<span className="hide-sm"> книгу</span>
+            </span>
           </button>
 
           <input
