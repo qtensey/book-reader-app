@@ -630,14 +630,14 @@ input {
 .chapter-heading-major {
   font-size: 1.38em;
   font-weight: 700;
-  text-align: left;
+  text-align: center;
   margin: 1.2em 0 0.7em;
 }
 
 .chapter-heading-sub {
   font-size: 1.18em;
   font-weight: 700;
-  text-align: left;
+  text-align: center;
   margin: 1.1em 0 0.6em;
 }
 
@@ -1506,6 +1506,12 @@ input {
   margin-top: 48px;
   padding-top: 32px;
   border-top: 1px solid var(--r-border);
+}
+
+.chapter-section-title-only + .chapter-section {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: none;
 }
 
 /* Continuous EPUB elements & active TOC */

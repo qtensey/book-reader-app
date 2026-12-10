@@ -426,11 +426,14 @@ function ContinuousEpubReader({
           <div className="reader-loading">Відкриваю книгу...</div>
         ) : (
           <article className="text-reader-article">
-            {parsed?.chapters.map((ch) => (
+            {parsed?.chapters.map((ch) => {
+              const isTitleOnly =
+                ch.blocks.length > 0 && ch.blocks.every((b) => b.type === 'heading')
+              return (
               <section
                 key={`${ch.index}-${ch.href}`}
                 data-ch-idx={ch.index}
-                className="chapter-section"
+                className={`chapter-section ${isTitleOnly ? 'chapter-section-title-only' : ''}`}
               >
                 {ch.blocks.map((block, bIdx) => {
                   const hlList = highlightsByKey.get(`${ch.index}:${bIdx}`) ?? []
@@ -497,7 +500,8 @@ function ContinuousEpubReader({
                   )
                 })}
               </section>
-            ))}
+              )
+            })}
           </article>
         )}
       </div>
@@ -562,7 +566,7 @@ function PaginatedEpubReader({
           '-webkit-hyphens': 'auto !important',
         },
         'h1, h2': {
-          'text-align': 'left !important',
+          'text-align': 'center !important',
           'font-weight': '700 !important',
           'font-size': '1.38em !important',
           margin: '1.2em 0 0.7em !important',
