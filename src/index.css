@@ -124,13 +124,19 @@ input {
   position: sticky;
   top: 0;
   z-index: 10;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.library-header-inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 20px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 .library-brand {
@@ -886,7 +892,7 @@ input {
     display: none;
   }
 
-  .library-header {
+  .library-header-inner {
     padding: 10px 12px;
     gap: 8px;
     flex-wrap: wrap;

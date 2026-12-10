@@ -260,81 +260,83 @@ export function Library({ books, onOpenBook, onRefresh }: LibraryProps) {
       onDrop={handleDrop}
     >
       <header className="library-header">
-        <div className="library-brand">
-          <div className="brand-icon">
-            <BookOpen size={22} />
+        <div className="library-header-inner">
+          <div className="library-brand">
+            <div className="brand-icon">
+              <BookOpen size={22} />
+            </div>
+            <div>
+              <h1>Листалка</h1>
+              <p className="brand-sub">Офлайн-библиотека • EPUB, FB2, TXT</p>
+            </div>
           </div>
-          <div>
-            <h1>Листалка</h1>
-            <p className="brand-sub">Офлайн-библиотека • EPUB, FB2, TXT</p>
+
+          <div className="library-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowDriveModal(true)}
+              title="Синхронізація книг і закладок через Google Диск"
+            >
+              {isGoogleConnected() ? <CloudCheck size={16} /> : <Cloud size={16} />}
+              <span className="hide-sm">Google Диск</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleExportSync}
+              title="Скачать закладки и заметки для переноса на другое устройство"
+              disabled={books.length === 0}
+            >
+              <Download size={16} />
+              <span className="hide-sm">Экспорт</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => importInputRef.current?.click()}
+              title="Загрузить закладки и заметки с другого устройства"
+            >
+              <Upload size={16} />
+              <span className="hide-sm">Импорт</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Plus size={18} />
+              <span>
+                Добавить<span className="hide-sm"> книгу</span>
+              </span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".epub,.fb2,.txt"
+              multiple
+              hidden
+              onChange={(e) => {
+                void handleFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json"
+              hidden
+              onChange={(e) => {
+                void handleImportSync(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
           </div>
-        </div>
-
-        <div className="library-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setShowDriveModal(true)}
-            title="Синхронізація книг і закладок через Google Диск"
-          >
-            {isGoogleConnected() ? <CloudCheck size={16} /> : <Cloud size={16} />}
-            <span className="hide-sm">Google Диск</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleExportSync}
-            title="Скачать закладки и заметки для переноса на другое устройство"
-            disabled={books.length === 0}
-          >
-            <Download size={16} />
-            <span className="hide-sm">Экспорт</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => importInputRef.current?.click()}
-            title="Загрузить закладки и заметки с другого устройства"
-          >
-            <Upload size={16} />
-            <span className="hide-sm">Импорт</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Plus size={18} />
-            <span>
-              Добавить<span className="hide-sm"> книгу</span>
-            </span>
-          </button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".epub,.fb2,.txt"
-            multiple
-            hidden
-            onChange={(e) => {
-              void handleFiles(e.target.files)
-              e.target.value = ''
-            }}
-          />
-
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".json"
-            hidden
-            onChange={(e) => {
-              void handleImportSync(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
         </div>
       </header>
 
