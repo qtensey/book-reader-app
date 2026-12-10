@@ -562,10 +562,10 @@ function PaginatedEpubReader({
           '-webkit-hyphens': 'auto !important',
         },
         'h1, h2': {
-          'text-align': 'center !important',
+          'text-align': 'left !important',
           'font-weight': '700 !important',
-          'margin': '1.4em 0 1em !important',
-          'letter-spacing': '0.02em !important',
+          'font-size': '1.38em !important',
+          margin: '1.2em 0 0.7em !important',
         },
         a: { color: `${colors.link} !important` },
       })

@@ -628,30 +628,17 @@ input {
 }
 
 .chapter-heading-major {
-  font-size: 1.55em;
-  text-align: center;
-  letter-spacing: 0.015em;
-  margin: 0.6em 0 1.25em;
-  padding-bottom: 0.65em;
-  position: relative;
-}
-
-.chapter-heading-major::after {
-  content: '';
-  display: block;
-  width: 56px;
-  height: 2px;
-  margin: 0.65em auto 0;
-  border-radius: 999px;
-  background: var(--accent);
-  opacity: 0.65;
+  font-size: 1.38em;
+  font-weight: 700;
+  text-align: left;
+  margin: 1.2em 0 0.7em;
 }
 
 .chapter-heading-sub {
-  font-size: 1.22em;
-  margin: 1.6em 0 0.75em;
-  padding-left: 12px;
-  border-left: 3px solid var(--accent);
+  font-size: 1.18em;
+  font-weight: 700;
+  text-align: left;
+  margin: 1.1em 0 0.6em;
 }
 
 .chapter-paragraph {
