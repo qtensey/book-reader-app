@@ -98,6 +98,34 @@ function collectAnchorIds(el: Element): string[] {
   return Array.from(ids)
 }
 
+const MAJOR_CLASS_RE =
+  /(?:^|[\s_-])(title\d*|heading\d*|chapter|part|header|book-title|section-title)(?:$|[\s_-])/i
+const SUB_CLASS_RE = /(?:^|[\s_-])(subtitle\d*|subhead|subheading)(?:$|[\s_-])/i
+const CHAPTER_TEXT_RE =
+  /^(часть|глава|раздел|розділ|книга|введение|вступ|предисловие|передмова|эпилог|епілог|пролог|послесловие|післямова|приложение|додаток|заключение|висновок|chapter|part|prologue|epilogue|introduction|preface)(\s+[\dIVXLCDMivxlcdm]+)?(\b|[.:—–-]|$)/i
+
+function normalizeHeadingText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function getHeadingLevelByClass(el: Element): number | null {
+  const cls = el.getAttribute('class') || ''
+  if (!cls) return null
+  if (SUB_CLASS_RE.test(cls)) return 3
+  if (MAJOR_CLASS_RE.test(cls)) return 1
+  return null
+}
+
+function isLikelyHeadingText(text: string, tocTitles: Set<string>): boolean {
+  if (!text || text.length > 140) return false
+  const norm = normalizeHeadingText(text)
+  if (tocTitles.has(norm)) return true
+  if (text.length <= 90 && CHAPTER_TEXT_RE.test(text) && !/[;]$/.test(text)) {
+    return true
+  }
+  return false
+}
+
 export async function parseEpubForContinuousScroll(
   buffer: ArrayBuffer
 ): Promise<ParsedContinuousEpub> {
@@ -110,10 +138,13 @@ export async function parseEpubForContinuousScroll(
     const toc = nav?.toc ? flattenToc(nav.toc) : []
 
     const tocTitleByHref = new Map<string, string>()
+    const tocTitlesSet = new Set<string>()
     for (const item of toc) {
+      const cleanLabel = item.label.replace(/^—\s*/g, '').trim()
+      if (cleanLabel) tocTitlesSet.add(normalizeHeadingText(cleanLabel))
       const key = normalizePath(item.href)
       if (!tocTitleByHref.has(key)) {
-        tocTitleByHref.set(key, item.label.replace(/^—\s*/g, '').trim())
+        tocTitleByHref.set(key, cleanLabel)
       }
     }
 
@@ -151,9 +182,12 @@ export async function parseEpubForContinuousScroll(
 
       const blocks: EpubBlock[] = []
 
-      const walk = async (el: Element): Promise<void> => {
+      const walk = async (el: Element, inheritedHeadingLevel: number | null = null): Promise<void> => {
         const tag = el.tagName.toLowerCase()
         if (tag === 'script' || tag === 'style' || tag === 'nav') return
+
+        const ownHeadingLevel = getHeadingLevelByClass(el)
+        const headingLevel = ownHeadingLevel ?? inheritedHeadingLevel
 
         if (tag === 'img' || tag === 'image') {
           const rawSrc =
@@ -184,6 +218,24 @@ export async function parseEpubForContinuousScroll(
             })
           }
           return
+        }
+
+        // Handle FB2-converted <div class="title"><p>...</p></div> as a single heading
+        if (
+          (tag === 'div' || tag === 'header') &&
+          ownHeadingLevel !== null &&
+          !el.querySelector('img, image')
+        ) {
+          const text = el.textContent?.replace(/\s+/g, ' ').trim()
+          if (text && text.length <= 220) {
+            blocks.push({
+              type: 'heading',
+              level: ownHeadingLevel,
+              text,
+              anchorIds: collectAnchorIds(el),
+            })
+            return
+          }
         }
 
         if (tag === 'blockquote') {
@@ -219,11 +271,27 @@ export async function parseEpubForContinuousScroll(
 
           const text = el.textContent?.replace(/\s+/g, ' ').trim()
           if (text) {
-            blocks.push({
-              type: 'paragraph',
-              text,
-              anchorIds: collectAnchorIds(el),
-            })
+            if (headingLevel !== null && text.length <= 220) {
+              blocks.push({
+                type: 'heading',
+                level: headingLevel,
+                text,
+                anchorIds: collectAnchorIds(el),
+              })
+            } else if (tag === 'p' && isLikelyHeadingText(text, tocTitlesSet)) {
+              blocks.push({
+                type: 'heading',
+                level: 1,
+                text,
+                anchorIds: collectAnchorIds(el),
+              })
+            } else {
+              blocks.push({
+                type: 'paragraph',
+                text,
+                anchorIds: collectAnchorIds(el),
+              })
+            }
           }
           return
         }
@@ -232,17 +300,26 @@ export async function parseEpubForContinuousScroll(
         if (children.length === 0) {
           const text = el.textContent?.replace(/\s+/g, ' ').trim()
           if (text) {
-            blocks.push({
-              type: 'paragraph',
-              text,
-              anchorIds: collectAnchorIds(el),
-            })
+            if (headingLevel !== null || isLikelyHeadingText(text, tocTitlesSet)) {
+              blocks.push({
+                type: 'heading',
+                level: headingLevel ?? 1,
+                text,
+                anchorIds: collectAnchorIds(el),
+              })
+            } else {
+              blocks.push({
+                type: 'paragraph',
+                text,
+                anchorIds: collectAnchorIds(el),
+              })
+            }
           }
           return
         }
 
         for (const child of children) {
-          await walk(child)
+          await walk(child, headingLevel)
         }
       }
 
