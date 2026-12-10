@@ -1503,15 +1503,11 @@ input {
 }
 
 .chapter-section + .chapter-section {
-  margin-top: 48px;
-  padding-top: 32px;
-  border-top: 1px solid var(--r-border);
+  margin-top: 40px;
 }
 
 .chapter-section-title-only + .chapter-section {
   margin-top: 12px;
-  padding-top: 0;
-  border-top: none;
 }
 
 /* Continuous EPUB elements & active TOC */
