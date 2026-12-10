@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   ArrowUpDown,
   BookOpen,
@@ -7,7 +7,6 @@ import {
   Download,
   LayoutGrid,
   List as ListIcon,
-  MonitorDown,
   Pencil,
   Play,
   Plus,
@@ -32,11 +31,6 @@ interface LibraryProps {
   books: BookRecord[]
   onOpenBook: (book: BookRecord) => void
   onRefresh: () => Promise<void>
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
 type SortOption = 'recent' | 'added' | 'title' | 'author' | 'genre' | 'progress'
@@ -82,37 +76,10 @@ export function Library({ books, onOpenBook, onRefresh }: LibraryProps) {
   const [loadingText, setLoadingText] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [showDriveModal, setShowDriveModal] = useState(false)
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-
-  useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault()
-      setInstallPrompt(e as BeforeInstallPromptEvent)
-    }
-    const onInstalled = () => {
-      setInstallPrompt(null)
-    }
-    window.addEventListener('beforeinstallprompt', onBeforeInstall)
-    window.addEventListener('appinstalled', onInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
-      window.removeEventListener('appinstalled', onInstalled)
-    }
-  }, [])
 
   const showToast = (msg: string) => {
     setToast(msg)
     window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 3500)
-  }
-
-  const handleInstallPwa = async () => {
-    if (!installPrompt) return
-    await installPrompt.prompt()
-    const choice = await installPrompt.userChoice
-    if (choice.outcome === 'accepted') {
-      setInstallPrompt(null)
-      showToast('Приложение установлено!')
-    }
   }
 
   const handleFiles = async (fileList: FileList | null) => {
@@ -313,18 +280,6 @@ export function Library({ books, onOpenBook, onRefresh }: LibraryProps) {
             {isGoogleConnected() ? <CloudCheck size={16} /> : <Cloud size={16} />}
             <span className="hide-sm">Google Диск</span>
           </button>
-
-          {installPrompt && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => void handleInstallPwa()}
-              title="Установить как приложение на устройство"
-            >
-              <MonitorDown size={16} />
-              <span>Установить</span>
-            </button>
-          )}
 
           <button
             type="button"

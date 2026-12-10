@@ -157,56 +157,58 @@ export function ReaderShell({
   return (
     <div className={`reader-shell theme-${settings.theme}`}>
       <header className="reader-topbar">
-        <button type="button" className="icon-btn" onClick={onBack} title="До бібліотеки">
-          <ArrowLeft size={20} />
-        </button>
+        <div className="reader-topbar-inner">
+          <button type="button" className="icon-btn" onClick={onBack} title="До бібліотеки">
+            <ArrowLeft size={20} />
+          </button>
 
-        <div className="reader-title-wrap">
-          <h2 className="reader-title">{book.title}</h2>
-          <span className="reader-sub">{currentLabel || book.author}</span>
-        </div>
+          <div className="reader-title-wrap">
+            <h2 className="reader-title">{book.title}</h2>
+            <span className="reader-sub">{currentLabel || book.author}</span>
+          </div>
 
-        <div className="reader-controls">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => void handleAddBookmark()}
-            title="Швидка закладка"
-          >
-            <BookmarkPlus size={20} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn ${drawer === 'highlights' ? 'active' : ''}`}
-            onClick={() => setDrawer(drawer === 'highlights' ? 'none' : 'highlights')}
-            title="Виділення та нотатки"
-          >
-            <Highlighter size={20} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn ${drawer === 'bookmarks' ? 'active' : ''}`}
-            onClick={() => setDrawer(drawer === 'bookmarks' ? 'none' : 'bookmarks')}
-            title="Закладки"
-          >
-            <Bookmark size={20} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn ${drawer === 'toc' ? 'active' : ''}`}
-            onClick={() => setDrawer(drawer === 'toc' ? 'none' : 'toc')}
-            title="Зміст"
-          >
-            <List size={20} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn ${drawer === 'appearance' ? 'active' : ''}`}
-            onClick={() => setDrawer(drawer === 'appearance' ? 'none' : 'appearance')}
-            title="Вигляд"
-          >
-            <Type size={20} />
-          </button>
+          <div className="reader-controls">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void handleAddBookmark()}
+              title="Швидка закладка"
+            >
+              <BookmarkPlus size={20} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${drawer === 'highlights' ? 'active' : ''}`}
+              onClick={() => setDrawer(drawer === 'highlights' ? 'none' : 'highlights')}
+              title="Виділення та нотатки"
+            >
+              <Highlighter size={20} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${drawer === 'bookmarks' ? 'active' : ''}`}
+              onClick={() => setDrawer(drawer === 'bookmarks' ? 'none' : 'bookmarks')}
+              title="Закладки"
+            >
+              <Bookmark size={20} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${drawer === 'toc' ? 'active' : ''}`}
+              onClick={() => setDrawer(drawer === 'toc' ? 'none' : 'toc')}
+              title="Зміст"
+            >
+              <List size={20} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${drawer === 'appearance' ? 'active' : ''}`}
+              onClick={() => setDrawer(drawer === 'appearance' ? 'none' : 'appearance')}
+              title="Вигляд"
+            >
+              <Type size={20} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -269,25 +271,27 @@ export function ReaderShell({
       )}
 
       <footer className="reader-bottombar">
-        <button type="button" className="nav-btn" onClick={onPrev}>
-          <ChevronLeft size={20} />
-          <span>Назад</span>
-        </button>
+        <div className="reader-bottombar-inner">
+          <button type="button" className="nav-btn" onClick={onPrev}>
+            <ChevronLeft size={20} />
+            <span>Назад</span>
+          </button>
 
-        <div className="reader-progress-wrap">
-          <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
-            />
+          <div className="reader-progress-wrap">
+            <div className="progress-track">
+              <div
+                className="progress-fill"
+                style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
+              />
+            </div>
+            <span className="progress-text">{Math.round(progress)}%</span>
           </div>
-          <span className="progress-text">{Math.round(progress)}%</span>
-        </div>
 
-        <button type="button" className="nav-btn" onClick={onNext}>
-          <span>Далі</span>
-          <ChevronRight size={20} />
-        </button>
+          <button type="button" className="nav-btn" onClick={onNext}>
+            <span>Далі</span>
+            <ChevronRight size={20} />
+          </button>
+        </div>
       </footer>
 
       {drawer !== 'none' && (
