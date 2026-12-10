@@ -456,13 +456,14 @@ function ContinuousEpubReader({
                   }
 
                   if (block.type === 'heading') {
+                    const isMajor = (block.level ?? 1) <= 2 || bIdx === 0
                     return (
                       <h2
                         key={bIdx}
                         data-ch-idx={ch.index}
                         data-b-idx={bIdx}
                         data-anchor={anchorAttr}
-                        className="chapter-heading"
+                        className={`chapter-heading ${isMajor ? 'chapter-heading-major' : 'chapter-heading-sub'}`}
                       >
                         {renderTextWithHighlights(block.text ?? '', hlList)}
                       </h2>
@@ -554,6 +555,17 @@ function PaginatedEpubReader({
           color: `${colors.fg} !important`,
           'font-family': `${fontStack} !important`,
           'line-height': '1.75 !important',
+        },
+        p: {
+          'text-align': 'justify !important',
+          hyphens: 'auto !important',
+          '-webkit-hyphens': 'auto !important',
+        },
+        'h1, h2': {
+          'text-align': 'center !important',
+          'font-weight': '700 !important',
+          'margin': '1.4em 0 1em !important',
+          'letter-spacing': '0.02em !important',
         },
         a: { color: `${colors.link} !important` },
       })

@@ -436,7 +436,7 @@ export function TextReader({
         <article className="text-reader-article">
           {visibleChapters.map(({ ch, idx: chIdx }) => (
             <section key={ch.id} data-ch-idx={chIdx} className="chapter-section">
-              <h1 className="chapter-heading">{ch.title}</h1>
+              <h1 className="chapter-heading chapter-heading-major">{ch.title}</h1>
               {ch.paragraphs.map((p, pIdx) => (
                 <p
                   key={pIdx}

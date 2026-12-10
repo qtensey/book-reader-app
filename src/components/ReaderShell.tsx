@@ -320,11 +320,12 @@ export function ReaderShell({
                         !!activeTocHref &&
                         (item.href === activeTocHref ||
                           item.href.split('#')[0] === activeTocHref.split('#')[0])
+                      const isSubItem = item.label.startsWith('— ')
                       return (
                         <li key={item.id}>
                           <button
                             type="button"
-                            className={`toc-item-btn ${isActive ? 'active' : ''}`}
+                            className={`toc-item-btn ${isSubItem ? 'toc-sub' : 'toc-major'} ${isActive ? 'active' : ''}`}
                             onClick={() => {
                               onSelectToc(item.href)
                               setDrawer('none')
