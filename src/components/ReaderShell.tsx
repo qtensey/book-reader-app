@@ -99,13 +99,22 @@ export function ReaderShell({
     const items = await db.bookmarks
       .where('bookId')
       .equals(book.id)
-      .reverse()
       .sortBy('createdAt')
     setBookmarks(items.reverse())
   }
 
   useEffect(() => {
-    void loadBookmarks()
+    let active = true
+    void db.bookmarks
+      .where('bookId')
+      .equals(book.id)
+      .sortBy('createdAt')
+      .then((items) => {
+        if (active) setBookmarks(items.reverse())
+      })
+    return () => {
+      active = false
+    }
   }, [book.id])
 
   const showToast = (msg: string) => {

@@ -253,7 +253,7 @@ export function TextReader({
         setChapterIndex(safeIdx)
         const el = scrollContainerRef.current
         if (el) {
-          if (targetRatio > 0 && targetChapter === chapterIndex) {
+          if (targetRatio > 0) {
             const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
             el.scrollTo({ top: maxScroll * targetRatio, behavior: 'smooth' })
           } else {

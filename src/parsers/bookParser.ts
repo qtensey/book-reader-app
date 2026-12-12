@@ -13,6 +13,7 @@ export interface ParsedTextBook {
   genre?: string
   coverUrl?: string
   chapters: ParsedChapter[]
+  notes?: Record<string, string>
 }
 
 const FB2_GENRE_LABELS: Record<string, string> = {
@@ -193,7 +194,28 @@ export function parseFb2(buffer: ArrayBuffer, fallbackTitle: string): ParsedText
     chapters.push({ id: 'ch-0', title, paragraphs: [fallbackText] })
   }
 
-  return { title, author, genre, coverUrl, chapters }
+  // Extract FB2 footnotes from <body name="notes">
+  const notes: Record<string, string> = {}
+  const notesBody = doc.querySelector('body[name="notes"]')
+  if (notesBody) {
+    for (const sec of Array.from(notesBody.querySelectorAll('section'))) {
+      const id = sec.getAttribute('id')
+      const titleText = sec.querySelector('title')?.textContent?.replace(/\s+/g, ' ').trim()
+      const bodyText = Array.from(sec.querySelectorAll('p'))
+        .map((p) => p.textContent?.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join(' ')
+      const fullText = bodyText || titleText
+      if (!fullText) continue
+      if (id) notes[id] = fullText
+      const numMatch = (titleText || id || '').match(/(\d{1,3})/)
+      if (numMatch && !notes[`num:${numMatch[1]}`]) {
+        notes[`num:${numMatch[1]}`] = fullText
+      }
+    }
+  }
+
+  return { title, author, genre, coverUrl, chapters, notes }
 }
 
 export function parseTxt(buffer: ArrayBuffer, fallbackTitle: string): ParsedTextBook {

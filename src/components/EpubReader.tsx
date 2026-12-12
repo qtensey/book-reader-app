@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ePub, { type Book, type Contents, type NavItem, type Rendition } from 'epubjs'
+import { ArrowLeft, CornerDownRight, X } from 'lucide-react'
 import {
   db,
   type BookRecord,
@@ -9,6 +10,7 @@ import {
 } from '../db'
 import {
   parseEpubForContinuousScroll,
+  type FootnoteRef,
   type ParsedContinuousEpub,
 } from '../parsers/epubContinuous'
 import { ReaderShell, type PendingSelection, type TocItem } from './ReaderShell'
@@ -39,6 +41,14 @@ interface ParsedBlockHighlight {
   blockIndex: number
   start: number
   end: number
+}
+
+interface ActiveFootnotePopup {
+  label: string
+  entries: Array<{ num?: string; text: string }>
+  targetHref?: string
+  targetAnchor?: string
+  targetChapterIndex?: number
 }
 
 function flattenToc(items: NavItem[], depth = 0): TocItem[] {
@@ -83,34 +93,79 @@ function getOffsetWithinElement(container: HTMLElement, node: Node, offset: numb
   return range.toString().length
 }
 
-function renderTextWithHighlights(
+function renderTextWithHighlightsAndFootnotes(
   text: string,
-  list: ParsedBlockHighlight[]
+  highlights: ParsedBlockHighlight[],
+  footnotes: FootnoteRef[] | undefined,
+  onClickFootnote: (ref: FootnoteRef) => void
 ): ReactNode {
-  if (list.length === 0) return text
-  const sorted = [...list].sort((a, b) => a.start - b.start)
+  const hasHl = highlights.length > 0
+  const hasFn = Boolean(footnotes && footnotes.length > 0)
+  if (!hasHl && !hasFn) return text
+
+  type Segment =
+    | { kind: 'hl'; start: number; end: number; hl: ParsedBlockHighlight }
+    | { kind: 'fn'; start: number; end: number; fn: FootnoteRef }
+
+  const segments: Segment[] = []
+  if (footnotes) {
+    for (const fn of footnotes) {
+      segments.push({ kind: 'fn', start: fn.start, end: fn.end, fn })
+    }
+  }
+  for (const hl of highlights) {
+    segments.push({ kind: 'hl', start: hl.start, end: hl.end, hl })
+  }
+
+  // Sort by start offset; footnotes take precedence over overlapping ranges
+  segments.sort((a, b) => a.start - b.start || (a.kind === 'fn' ? -1 : 1))
+
   const nodes: ReactNode[] = []
   let cursor = 0
 
-  for (const hl of sorted) {
-    const start = Math.max(cursor, Math.min(text.length, hl.start))
-    const end = Math.max(start, Math.min(text.length, hl.end))
-    if (start > cursor) nodes.push(text.slice(cursor, start))
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]
+    const start = Math.max(cursor, Math.min(text.length, seg.start))
+    const end = Math.max(start, Math.min(text.length, seg.end))
+    if (start > cursor) {
+      nodes.push(text.slice(cursor, start))
+    }
     if (end > start) {
-      nodes.push(
-        <mark
-          key={hl.record.id}
-          data-hl-id={hl.record.id}
-          className={`text-highlight hl-${hl.record.color}`}
-          title={hl.record.note || 'Виділений фрагмент'}
-        >
-          {text.slice(start, end)}
-        </mark>
-      )
+      if (seg.kind === 'fn') {
+        nodes.push(
+          <sup key={`fn-${i}-${start}`} className="footnote-sup">
+            <button
+              type="button"
+              className="footnote-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                onClickFootnote(seg.fn)
+              }}
+              title={`Сноска ${seg.fn.label}`}
+            >
+              {seg.fn.label}
+            </button>
+          </sup>
+        )
+      } else {
+        nodes.push(
+          <mark
+            key={seg.hl.record.id}
+            data-hl-id={seg.hl.record.id}
+            className={`text-highlight hl-${seg.hl.record.color}`}
+            title={seg.hl.record.note || 'Выделенный фрагмент'}
+          >
+            {text.slice(start, end)}
+          </mark>
+        )
+      }
       cursor = end
     }
   }
-  if (cursor < text.length) nodes.push(text.slice(cursor))
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor))
+  }
   return nodes
 }
 
@@ -123,16 +178,22 @@ function ContinuousEpubReader({
   const scrollRef = useRef<HTMLDivElement>(null)
   const saveTimerRef = useRef<number | null>(null)
   const restoredScrollRef = useRef(false)
+  const latestRatioRef = useRef(
+    parseScrollBookmark(book.lastLocation) ?? book.progress / 100
+  )
 
   const [parsed, setParsed] = useState<ParsedContinuousEpub | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [progress, setProgress] = useState(book.progress)
   const [activeChapterIdx, setActiveChapterIdx] = useState(0)
+  const [activeHeadingLabel, setActiveHeadingLabel] = useState<string>('')
   const [scrollRatio, setScrollRatio] = useState(
     () => parseScrollBookmark(book.lastLocation) ?? book.progress / 100
   )
   const [highlights, setHighlights] = useState<HighlightRecord[]>([])
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null)
+  const [activeFootnote, setActiveFootnote] = useState<ActiveFootnotePopup | null>(null)
+  const [returnScrollTop, setReturnScrollTop] = useState<number | null>(null)
 
   const loadHighlights = useCallback(async () => {
     const items = await db.highlights.where('bookId').equals(book.id).sortBy('createdAt')
@@ -140,13 +201,22 @@ function ContinuousEpubReader({
   }, [book.id])
 
   useEffect(() => {
-    void loadHighlights()
-  }, [loadHighlights])
+    let active = true
+    void db.highlights
+      .where('bookId')
+      .equals(book.id)
+      .sortBy('createdAt')
+      .then((items) => {
+        if (active) setHighlights(items.reverse())
+      })
+    return () => {
+      active = false
+    }
+  }, [book.id])
 
   useEffect(() => {
     let cancelled = false
     let urlsToRevoke: string[] = []
-    setIsLoading(true)
     restoredScrollRef.current = false
 
     void (async () => {
@@ -171,7 +241,61 @@ function ContinuousEpubReader({
     }
   }, [book.id, book.fileData])
 
-  // Restore scroll position once chapters mount
+  const syncVisiblePosition = useCallback(
+    (persist: boolean) => {
+      const el = scrollRef.current
+      if (!el || !parsed) return
+
+      const maxScroll = el.scrollHeight - el.clientHeight
+      const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
+      const pct = ratio * 100
+      latestRatioRef.current = ratio
+      setScrollRatio(ratio)
+      setProgress(pct)
+
+      const threshold = el.getBoundingClientRect().top + 110
+
+      // 1. Track active spine section
+      const sections = el.querySelectorAll<HTMLElement>('[data-ch-idx]')
+      let currentIdx = 0
+      for (const sec of sections) {
+        if (sec.getBoundingClientRect().top <= threshold) {
+          const idx = Number.parseInt(sec.dataset.chIdx ?? '0', 10)
+          if (Number.isFinite(idx)) currentIdx = idx
+        } else {
+          break
+        }
+      }
+      setActiveChapterIdx(currentIdx)
+
+      // 2. Track exact latest visible heading above viewport threshold
+      const headings = el.querySelectorAll<HTMLElement>('[data-heading-label]')
+      let latestHeading = ''
+      for (const h of headings) {
+        if (h.getBoundingClientRect().top <= threshold) {
+          const lbl = h.dataset.headingLabel?.trim()
+          if (lbl) latestHeading = lbl
+        } else {
+          break
+        }
+      }
+      setActiveHeadingLabel(latestHeading || parsed.chapters[currentIdx]?.title || book.title)
+
+      if (persist) {
+        if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = window.setTimeout(() => {
+          void db.books.update(book.id, {
+            lastLocation: `scrollpos:${ratio.toFixed(5)}`,
+            progress: pct,
+            lastOpenedAt: Date.now(),
+          })
+        }, 250)
+      }
+    },
+    [book.id, book.title, parsed]
+  )
+
+  // Restore scroll position once chapters mount and immediately sync active chapter label
   useEffect(() => {
     if (!parsed || restoredScrollRef.current) return
     const el = scrollRef.current
@@ -186,14 +310,32 @@ function ContinuousEpubReader({
       if (maxScroll > 0 && savedRatio > 0) {
         el.scrollTop = maxScroll * savedRatio
       }
+      syncVisiblePosition(false)
     })
-  }, [parsed, book.lastLocation, book.progress])
+  }, [parsed, book.lastLocation, book.progress, syncVisiblePosition])
 
+  // Flush reading progress immediately on app hide / page leave
   useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+    const flushNow = () => {
+      const ratio = latestRatioRef.current
+      void db.books.update(book.id, {
+        lastLocation: `scrollpos:${ratio.toFixed(5)}`,
+        progress: ratio * 100,
+        lastOpenedAt: Date.now(),
+      })
     }
-  }, [])
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushNow()
+    }
+    document.addEventListener('visibilitychange', onVisChange)
+    window.addEventListener('pagehide', flushNow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisChange)
+      window.removeEventListener('pagehide', flushNow)
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+      flushNow()
+    }
+  }, [book.id])
 
   const highlightsByKey = useMemo(() => {
     const map = new Map<string, ParsedBlockHighlight[]>()
@@ -221,70 +363,110 @@ function ContinuousEpubReader({
   const activeChapter = parsed?.chapters[activeChapterIdx]
   const currentLocation = `scrollpos:${scrollRatio.toFixed(5)}`
 
-  const handleScroll = () => {
-    const el = scrollRef.current
-    if (!el || !parsed) return
+  const scrollToHrefOrAnchor = useCallback(
+    (href?: string, anchor?: string, chapterIdxHint?: number): boolean => {
+      const el = scrollRef.current
+      if (!el || !parsed) return false
 
-    const maxScroll = el.scrollHeight - el.clientHeight
-    const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
-    const pct = ratio * 100
-    setScrollRatio(ratio)
-    setProgress(pct)
+      let ch =
+        typeof chapterIdxHint === 'number' ? parsed.chapters[chapterIdxHint] : undefined
 
-    const sections = el.querySelectorAll<HTMLElement>('[data-ch-idx]')
-    const threshold = el.getBoundingClientRect().top + 96
-    let currentIdx = 0
-    for (const sec of sections) {
-      if (sec.getBoundingClientRect().top <= threshold) {
-        const idx = Number.parseInt(sec.dataset.chIdx ?? '0', 10)
-        if (Number.isFinite(idx)) currentIdx = idx
-      } else {
-        break
+      if (!ch && href) {
+        const cleanPath = decodeURIComponent(href.split('#')[0].replace(/^\/+/, ''))
+        ch = parsed.chapters.find(
+          (c) =>
+            c.href === cleanPath ||
+            c.href.endsWith(`/${cleanPath}`) ||
+            cleanPath.endsWith(`/${c.href}`)
+        )
       }
-    }
-    if (currentIdx !== activeChapterIdx) {
-      setActiveChapterIdx(currentIdx)
-    }
 
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = window.setTimeout(() => {
-      void db.books.update(book.id, {
-        lastLocation: `scrollpos:${ratio.toFixed(5)}`,
-        progress: pct,
-        lastOpenedAt: Date.now(),
-      })
-    }, 250)
-  }
+      if (anchor) {
+        if (ch) {
+          const anchorEl = el.querySelector<HTMLElement>(
+            `[data-anchor-ids~="${CSS.escape(`${ch.index}:${anchor}`)}"]`
+          )
+          if (anchorEl) {
+            anchorEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            return true
+          }
+        }
+        const anyAnchorEl = el.querySelector<HTMLElement>(
+          `[data-raw-anchors~="${CSS.escape(anchor)}"]`
+        )
+        if (anyAnchorEl) {
+          anyAnchorEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          return true
+        }
+      }
+
+      if (ch) {
+        const secEl = el.querySelector<HTMLElement>(`[data-ch-idx="${ch.index}"]`)
+        if (secEl) {
+          secEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          return true
+        }
+      }
+      return false
+    },
+    [parsed]
+  )
 
   const handleSelectToc = (href: string) => {
-    const el = scrollRef.current
-    if (!el || !parsed) return
-
     const [rawPath, hash] = href.split('#')
-    const cleanPath = decodeURIComponent(rawPath.replace(/^\/+/, ''))
+    scrollToHrefOrAnchor(rawPath, hash ? decodeURIComponent(hash) : undefined)
+  }
 
-    // Find matching chapter by exact href or suffix match
-    const ch = parsed.chapters.find(
-      (c) =>
-        c.href === cleanPath ||
-        c.href.endsWith(`/${cleanPath}`) ||
-        cleanPath.endsWith(`/${c.href}`)
-    )
+  const handleFootnoteClick = useCallback(
+    (ref: FootnoteRef) => {
+      if (!parsed) return
 
-    if (hash && ch) {
-      const anchorEl = el.querySelector<HTMLElement>(
-        `[data-anchor="${CSS.escape(`${ch.index}:${hash}`)}"]`
-      )
-      if (anchorEl) {
-        anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        return
+      const entries: Array<{ num?: string; text: string }> = []
+      if (ref.targetAnchor && parsed.footnotes[ref.targetAnchor]) {
+        entries.push({ num: ref.label, text: parsed.footnotes[ref.targetAnchor] })
+      } else {
+        for (const num of ref.numbers) {
+          const text = parsed.footnotes[`num:${num}`]
+          if (text) entries.push({ num, text })
+        }
       }
-    }
 
-    if (ch) {
-      const secEl = el.querySelector<HTMLElement>(`[data-ch-idx="${ch.index}"]`)
-      secEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      // Find chapter index if there's a target anchor or matching note block
+      let targetChapterIndex: number | undefined
+      if (ref.targetHref) {
+        const cleanPath = ref.targetHref.replace(/^\/+/, '')
+        const matched = parsed.chapters.find(
+          (c) =>
+            c.href === cleanPath ||
+            c.href.endsWith(`/${cleanPath}`) ||
+            cleanPath.endsWith(`/${c.href}`)
+        )
+        targetChapterIndex = matched?.index
+      }
+
+      setActiveFootnote({
+        label: ref.label,
+        entries,
+        targetHref: ref.targetHref,
+        targetAnchor: ref.targetAnchor,
+        targetChapterIndex,
+      })
+    },
+    [parsed]
+  )
+
+  const handleJumpToFootnoteSource = () => {
+    if (!activeFootnote || !scrollRef.current) return
+    const savedTop = scrollRef.current.scrollTop
+    const jumped = scrollToHrefOrAnchor(
+      activeFootnote.targetHref,
+      activeFootnote.targetAnchor,
+      activeFootnote.targetChapterIndex
+    )
+    if (jumped) {
+      setReturnScrollTop(savedTop)
     }
+    setActiveFootnote(null)
   }
 
   const handleJumpToBookmark = (loc: string) => {
@@ -397,7 +579,7 @@ function ContinuousEpubReader({
       onBack={onBack}
       progress={progress}
       currentLocation={currentLocation}
-      currentLabel={activeChapter?.title || book.title}
+      currentLabel={activeHeadingLabel || activeChapter?.title || book.title}
       toc={toc}
       activeTocHref={activeChapter?.href}
       onSelectToc={handleSelectToc}
@@ -418,7 +600,7 @@ function ContinuousEpubReader({
         ref={scrollRef}
         className={`text-reader-scroll font-${settings.fontFamily}`}
         style={{ fontSize: `${settings.fontSize}px` }}
-        onScroll={handleScroll}
+        onScroll={() => syncVisiblePosition(true)}
         onMouseUp={handleTextSelection}
         onTouchEnd={handleTextSelection}
       >
@@ -430,81 +612,164 @@ function ContinuousEpubReader({
               const isTitleOnly =
                 ch.blocks.length > 0 && ch.blocks.every((b) => b.type === 'heading')
               return (
-              <section
-                key={`${ch.index}-${ch.href}`}
-                data-ch-idx={ch.index}
-                className={`chapter-section ${isTitleOnly ? 'chapter-section-title-only' : ''}`}
-              >
-                {ch.blocks.map((block, bIdx) => {
-                  const hlList = highlightsByKey.get(`${ch.index}:${bIdx}`) ?? []
-                  const anchorAttr = block.anchorIds?.[0]
-                    ? `${ch.index}:${block.anchorIds[0]}`
-                    : undefined
+                <section
+                  key={`${ch.index}-${ch.href}`}
+                  data-ch-idx={ch.index}
+                  className={`chapter-section ${isTitleOnly ? 'chapter-section-title-only' : ''}`}
+                >
+                  {ch.blocks.map((block, bIdx) => {
+                    const hlList = highlightsByKey.get(`${ch.index}:${bIdx}`) ?? []
+                    const scopedAnchors = block.anchorIds?.length
+                      ? block.anchorIds.map((id) => `${ch.index}:${id}`).join(' ')
+                      : undefined
+                    const rawAnchors = block.anchorIds?.length
+                      ? block.anchorIds.join(' ')
+                      : undefined
 
-                  if (block.type === 'image' && block.src) {
-                    return (
-                      <figure
-                        key={bIdx}
-                        data-anchor={anchorAttr}
-                        className="epub-figure"
-                      >
-                        <img
-                          src={block.src}
-                          alt={block.alt || ''}
-                          className="epub-image"
-                          loading="lazy"
-                        />
-                      </figure>
-                    )
-                  }
+                    if (block.type === 'image' && block.src) {
+                      return (
+                        <figure
+                          key={bIdx}
+                          data-anchor-ids={scopedAnchors}
+                          data-raw-anchors={rawAnchors}
+                          className="epub-figure"
+                        >
+                          <img
+                            src={block.src}
+                            alt={block.alt || ''}
+                            className="epub-image"
+                            loading="lazy"
+                          />
+                        </figure>
+                      )
+                    }
 
-                  if (block.type === 'heading') {
-                    const isMajor = (block.level ?? 1) <= 2 || bIdx === 0
+                    if (block.type === 'heading') {
+                      const isMajor = (block.level ?? 1) <= 2 || bIdx === 0
+                      return (
+                        <h2
+                          key={bIdx}
+                          data-ch-idx={ch.index}
+                          data-b-idx={bIdx}
+                          data-anchor-ids={scopedAnchors}
+                          data-raw-anchors={rawAnchors}
+                          data-heading-label={block.text}
+                          className={`chapter-heading ${isMajor ? 'chapter-heading-major' : 'chapter-heading-sub'}`}
+                        >
+                          {renderTextWithHighlightsAndFootnotes(
+                            block.text ?? '',
+                            hlList,
+                            block.footnotes,
+                            handleFootnoteClick
+                          )}
+                        </h2>
+                      )
+                    }
+
+                    if (block.type === 'quote') {
+                      return (
+                        <blockquote
+                          key={bIdx}
+                          data-ch-idx={ch.index}
+                          data-b-idx={bIdx}
+                          data-anchor-ids={scopedAnchors}
+                          data-raw-anchors={rawAnchors}
+                          className="epub-quote"
+                        >
+                          {renderTextWithHighlightsAndFootnotes(
+                            block.text ?? '',
+                            hlList,
+                            block.footnotes,
+                            handleFootnoteClick
+                          )}
+                        </blockquote>
+                      )
+                    }
+
                     return (
-                      <h2
+                      <p
                         key={bIdx}
                         data-ch-idx={ch.index}
                         data-b-idx={bIdx}
-                        data-anchor={anchorAttr}
-                        className={`chapter-heading ${isMajor ? 'chapter-heading-major' : 'chapter-heading-sub'}`}
+                        data-anchor-ids={scopedAnchors}
+                        data-raw-anchors={rawAnchors}
+                        className="chapter-paragraph"
                       >
-                        {renderTextWithHighlights(block.text ?? '', hlList)}
-                      </h2>
+                        {renderTextWithHighlightsAndFootnotes(
+                          block.text ?? '',
+                          hlList,
+                          block.footnotes,
+                          handleFootnoteClick
+                        )}
+                      </p>
                     )
-                  }
-
-                  if (block.type === 'quote') {
-                    return (
-                      <blockquote
-                        key={bIdx}
-                        data-ch-idx={ch.index}
-                        data-b-idx={bIdx}
-                        data-anchor={anchorAttr}
-                        className="epub-quote"
-                      >
-                        {renderTextWithHighlights(block.text ?? '', hlList)}
-                      </blockquote>
-                    )
-                  }
-
-                  return (
-                    <p
-                      key={bIdx}
-                      data-ch-idx={ch.index}
-                      data-b-idx={bIdx}
-                      data-anchor={anchorAttr}
-                      className="chapter-paragraph"
-                    >
-                      {renderTextWithHighlights(block.text ?? '', hlList)}
-                    </p>
-                  )
-                })}
-              </section>
+                  })}
+                </section>
               )
             })}
           </article>
         )}
       </div>
+
+      {activeFootnote && (
+        <div className="footnote-popup" role="dialog" aria-label="Сноска">
+          <div className="footnote-popup-header">
+            <strong>Сноска [{activeFootnote.label}]</strong>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setActiveFootnote(null)}
+              title="Закрыть"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="footnote-popup-body">
+            {activeFootnote.entries.length > 0 ? (
+              activeFootnote.entries.map((entry, idx) => (
+                <p key={idx} className="footnote-popup-text">
+                  {activeFootnote.entries.length > 1 && entry.num && (
+                    <strong>[{entry.num}] </strong>
+                  )}
+                  {entry.text}
+                </p>
+              ))
+            ) : (
+              <p className="footnote-popup-text">
+                Текст сноски находится в разделе примечаний в конце книги.
+              </p>
+            )}
+          </div>
+
+          {(activeFootnote.targetAnchor || activeFootnote.targetHref) && (
+            <div className="footnote-popup-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleJumpToFootnoteSource}
+              >
+                <CornerDownRight size={15} />
+                <span>Перейти к сноске в книге</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {returnScrollTop !== null && (
+        <button
+          type="button"
+          className="return-reading-pill"
+          onClick={() => {
+            scrollRef.current?.scrollTo({ top: returnScrollTop, behavior: 'smooth' })
+            setReturnScrollTop(null)
+          }}
+        >
+          <ArrowLeft size={15} />
+          <span>Вернуться к чтению</span>
+        </button>
+      )}
     </ReaderShell>
   )
 }
