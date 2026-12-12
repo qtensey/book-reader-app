@@ -141,9 +141,9 @@ function renderTextWithHighlightsAndFootnotes(
                 e.stopPropagation()
                 onClickFootnote(seg.fn)
               }}
-              title={`Сноска ${seg.fn.label}`}
+              title={`Сноска [${seg.fn.label}]`}
             >
-              {seg.fn.label}
+              {/^[*†‡]+$/.test(seg.fn.label) ? seg.fn.label : `[${seg.fn.label}]`}
             </button>
           </sup>
         )
