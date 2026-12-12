@@ -1651,20 +1651,22 @@ input {
 
 .footnote-btn {
   display: inline;
-  padding: 0 3px;
+  padding: 0 2px;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 400;
+  opacity: 0.85;
   cursor: pointer;
   line-height: 1;
   text-decoration: none;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, opacity 0.14s ease;
 }
 
 .footnote-btn:hover {
-  background: rgba(79, 70, 229, 0.15);
+  opacity: 1;
+  background: rgba(79, 70, 229, 0.14);
   text-decoration: underline;
 }
 
