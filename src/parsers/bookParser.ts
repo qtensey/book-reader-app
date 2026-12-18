@@ -115,25 +115,30 @@ export function parseFb2(buffer: ArrayBuffer, fallbackTitle: string): ParsedText
   const rawGenre = doc.querySelector('title-info > genre')?.textContent?.trim()
   const genre = rawGenre ? FB2_GENRE_LABELS[rawGenre] ?? rawGenre : undefined
 
-  // Extract cover image if present
-  let coverUrl: string | undefined
-  const coverImage = doc.querySelector('title-info > coverpage > image')
-  if (coverImage) {
-    const href =
-      coverImage.getAttribute('l:href') ||
-      coverImage.getAttribute('xlink:href') ||
-      coverImage.getAttribute('href')
-    if (href) {
-      const id = href.replace(/^#/, '')
-      const binaries = Array.from(doc.querySelectorAll('binary'))
-      const bin = binaries.find((el) => el.getAttribute('id') === id)
-      if (bin?.textContent) {
-        const mime = bin.getAttribute('content-type') || 'image/jpeg'
-        const cleanBase64 = bin.textContent.replace(/\s+/g, '')
-        coverUrl = `data:${mime};base64,${cleanBase64}`
-      }
+  // Index all <binary> assets in FB2 for cover & inline images
+  const binaryMap = new Map<string, string>()
+  for (const bin of Array.from(doc.querySelectorAll('binary'))) {
+    const id = bin.getAttribute('id')
+    if (id && bin.textContent) {
+      const mime = bin.getAttribute('content-type') || 'image/jpeg'
+      const cleanBase64 = bin.textContent.replace(/\s+/g, '')
+      binaryMap.set(id, `data:${mime};base64,${cleanBase64}`)
     }
   }
+
+  const resolveFb2Image = (imgEl: Element | null): string | undefined => {
+    if (!imgEl) return undefined
+    const href =
+      imgEl.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
+      imgEl.getAttribute('l:href') ||
+      imgEl.getAttribute('xlink:href') ||
+      imgEl.getAttribute('href')
+    if (!href) return undefined
+    return binaryMap.get(href.replace(/^#/, ''))
+  }
+
+  // Extract cover image if present
+  const coverUrl = resolveFb2Image(doc.querySelector('title-info > coverpage > image'))
 
   // Extract chapters from <body> -> <section>
   const body = doc.querySelector('body')
@@ -150,7 +155,14 @@ export function parseFb2(buffer: ArrayBuffer, fallbackTitle: string): ParsedText
     const paragraphs: string[] = []
     for (const child of directChildren) {
       const tag = child.tagName.toLowerCase()
-      if (tag === 'p' || tag === 'subtitle' || tag === 'cite' || tag === 'epigraph') {
+      if (tag === 'image') {
+        const imgUrl = resolveFb2Image(child)
+        if (imgUrl) paragraphs.push(imgUrl)
+      } else if (tag === 'p' || tag === 'subtitle' || tag === 'cite' || tag === 'epigraph') {
+        for (const inlineImg of Array.from(child.querySelectorAll('image'))) {
+          const imgUrl = resolveFb2Image(inlineImg)
+          if (imgUrl) paragraphs.push(imgUrl)
+        }
         const text = child.textContent?.replace(/\s+/g, ' ').trim()
         if (text) paragraphs.push(text)
       } else if (tag === 'poem') {

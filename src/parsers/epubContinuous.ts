@@ -66,40 +66,168 @@ function flattenToc(items: NavItem[], depth = 0): TocItem[] {
   return result
 }
 
+const XLINK_NS = 'http://www.w3.org/1999/xlink'
+
+interface ZipFileEntry {
+  name: string
+  dir?: boolean
+  async: (type: 'uint8array') => Promise<Uint8Array>
+}
+
+interface EpubArchiveLike {
+  zip?: {
+    files?: Record<string, ZipFileEntry>
+    file?: (name: string) => ZipFileEntry | null
+  }
+}
+
+function getImageSrc(el: Element): string {
+  return (
+    el.getAttribute('src') ||
+    el.getAttributeNS(XLINK_NS, 'href') ||
+    el.getAttribute('xlink:href') ||
+    el.getAttribute('l:href') ||
+    el.getAttribute('href') ||
+    ''
+  ).trim()
+}
+
+function findNestedImages(el: Element): Element[] {
+  return Array.from(el.getElementsByTagName('*')).filter((node) => {
+    const t = (node.localName || node.tagName).toLowerCase()
+    return t === 'img' || t === 'image'
+  })
+}
+
+function guessImageMime(path: string): string {
+  const ext = path.split('?')[0].split('#')[0].split('.').pop()?.toLowerCase()
+  switch (ext) {
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg'
+    case 'png':
+      return 'image/png'
+    case 'gif':
+      return 'image/gif'
+    case 'webp':
+      return 'image/webp'
+    case 'svg':
+      return 'image/svg+xml'
+    case 'bmp':
+      return 'image/bmp'
+    case 'avif':
+      return 'image/avif'
+    default:
+      return 'image/jpeg'
+  }
+}
+
 async function resolveImageUrl(
   book: ReturnType<typeof ePub>,
   baseHref: string,
   rawSrc: string,
-  blobUrls: string[]
+  blobUrls: string[],
+  imageCache: Map<string, string>
 ): Promise<string | null> {
   if (!rawSrc) return null
-  if (rawSrc.startsWith('data:') || rawSrc.startsWith('http')) return rawSrc
+  if (rawSrc.startsWith('data:') || rawSrc.startsWith('http://') || rawSrc.startsWith('https://')) {
+    return rawSrc
+  }
 
-  const resolved = resolveRelativeHref(baseHref, rawSrc)
-  const candidates = [
-    `/${resolved}`,
-    resolved,
-    rawSrc.startsWith('/') ? rawSrc : `/${rawSrc}`,
-  ]
+  const cleanRaw = rawSrc.split('#')[0].split('?')[0].trim()
+  if (!cleanRaw) return null
 
-  const archive = (book as unknown as {
-    archive?: { createUrl?: (url: string, options?: { base64?: boolean }) => Promise<string> }
-  }).archive
+  const archive = (book as unknown as { archive?: EpubArchiveLike }).archive
+  const zip = archive?.zip
+  if (!zip) return null
 
-  if (!archive?.createUrl) return null
+  const resolvedFromBase = resolveRelativeHref(baseHref, cleanRaw)
+  const bookWithPath = book as unknown as {
+    canonical?: (path: string) => string
+    path?: { resolve?: (path: string) => string }
+  }
 
-  for (const candidate of candidates) {
+  const candidatePaths = new Set<string>()
+  const addCandidate = (p?: string | null) => {
+    if (!p) return
+    const stripped = p.replace(/^\/+/, '')
+    if (stripped) candidatePaths.add(stripped)
     try {
-      const url = await archive.createUrl(candidate)
-      if (url) {
-        blobUrls.push(url)
-        return url
-      }
+      const decoded = decodeURIComponent(stripped)
+      if (decoded) candidatePaths.add(decoded)
     } catch {
-      // try next candidate
+      // ignore invalid URI encoding
     }
   }
-  return null
+
+  addCandidate(resolvedFromBase)
+  addCandidate(cleanRaw)
+  try {
+    addCandidate(bookWithPath.canonical?.(resolvedFromBase))
+  } catch {
+    // ignore
+  }
+  try {
+    addCandidate(bookWithPath.path?.resolve?.(resolvedFromBase))
+  } catch {
+    // ignore
+  }
+  try {
+    addCandidate(bookWithPath.canonical?.(cleanRaw))
+  } catch {
+    // ignore
+  }
+
+  let entry: ZipFileEntry | null = null
+
+  // 1. Direct lookup in JSZip
+  for (const candidate of candidatePaths) {
+    const found = zip.file?.(candidate)
+    if (found && !found.dir) {
+      entry = found
+      break
+    }
+  }
+
+  // 2. Case-insensitive path / suffix / basename fallback across all ZIP entries
+  if (!entry && zip.files) {
+    const allEntries = Object.values(zip.files).filter((f) => !f.dir)
+    const lowerCandidates = Array.from(candidatePaths).map((c) => c.toLowerCase())
+
+    entry =
+      allEntries.find((f) => {
+        const lowerName = f.name.replace(/^\/+/, '').toLowerCase()
+        return lowerCandidates.some(
+          (cand) => lowerName === cand || lowerName.endsWith(`/${cand}`)
+        )
+      }) ?? null
+
+    if (!entry) {
+      const targetBasename = resolvedFromBase.split('/').pop()?.toLowerCase()
+      if (targetBasename) {
+        entry =
+          allEntries.find(
+            (f) => f.name.split('/').pop()?.toLowerCase() === targetBasename
+          ) ?? null
+      }
+    }
+  }
+
+  if (!entry) return null
+
+  const cached = imageCache.get(entry.name)
+  if (cached) return cached
+
+  try {
+    const bytes = await entry.async('uint8array')
+    const blob = new Blob([bytes.slice()], { type: guessImageMime(entry.name) })
+    const url = URL.createObjectURL(blob)
+    imageCache.set(entry.name, url)
+    blobUrls.push(url)
+    return url
+  } catch {
+    return null
+  }
 }
 
 function collectAnchorIds(el: Element): string[] {
@@ -321,6 +449,7 @@ export async function parseEpubForContinuousScroll(
 ): Promise<ParsedContinuousEpub> {
   const book = ePub(buffer.slice(0))
   const blobUrls: string[] = []
+  const imageCache = new Map<string, string>()
   const footnotes: Record<string, string> = {}
 
   try {
@@ -344,6 +473,7 @@ export async function parseEpubForContinuousScroll(
         book.spine as unknown as {
           spineItems?: Array<{
             href: string
+            canonical?: string
             load: (loader: unknown) => Promise<Document | Element>
             unload?: () => void
           }>
@@ -368,11 +498,12 @@ export async function parseEpubForContinuousScroll(
         loaded && 'body' in loaded && loaded.body
           ? loaded.body
           : loaded instanceof Element
-            ? loaded
+            ? loaded.querySelector('body') || loaded
             : null
       if (!root) continue
 
       const cleanHref = normalizePath(item.href)
+      const imageBaseHref = normalizePath(item.canonical || item.href)
       const isNotesSection = /note|footnote|endnote|prim|snosk/i.test(cleanHref)
 
       // Pre-collect explicit footnote containers (<aside epub:type="footnote"> or elements with note-like ids)
@@ -404,19 +535,21 @@ export async function parseEpubForContinuousScroll(
         el: Element,
         inheritedHeadingLevel: number | null = null
       ): Promise<void> => {
-        const tag = el.tagName.toLowerCase()
-        if (tag === 'script' || tag === 'style' || tag === 'nav') return
+        const tag = (el.localName || el.tagName).toLowerCase()
+        if (tag === 'script' || tag === 'style' || tag === 'nav' || tag === 'head' || tag === 'title') return
 
         const ownHeadingLevel = getHeadingLevelByClass(el)
         const headingLevel = ownHeadingLevel ?? inheritedHeadingLevel
 
         if (tag === 'img' || tag === 'image') {
-          const rawSrc =
-            el.getAttribute('src') ||
-            el.getAttribute('xlink:href') ||
-            el.getAttribute('href') ||
-            ''
-          const resolvedUrl = await resolveImageUrl(book, item.href, rawSrc, blobUrls)
+          const rawSrc = getImageSrc(el)
+          const resolvedUrl = await resolveImageUrl(
+            book,
+            imageBaseHref,
+            rawSrc,
+            blobUrls,
+            imageCache
+          )
           if (resolvedUrl) {
             blocks.push({
               type: 'image',
@@ -429,6 +562,23 @@ export async function parseEpubForContinuousScroll(
         }
 
         if (/^h[1-6]$/.test(tag)) {
+          const imgs = findNestedImages(el)
+          for (const img of imgs) {
+            const resolvedUrl = await resolveImageUrl(
+              book,
+              imageBaseHref,
+              getImageSrc(img),
+              blobUrls,
+              imageCache
+            )
+            if (resolvedUrl) {
+              blocks.push({
+                type: 'image',
+                src: resolvedUrl,
+                alt: img.getAttribute('alt') || '',
+              })
+            }
+          }
           const text = el.textContent?.replace(/\s+/g, ' ').trim()
           if (text) {
             blocks.push({
@@ -445,7 +595,7 @@ export async function parseEpubForContinuousScroll(
         if (
           (tag === 'div' || tag === 'header') &&
           ownHeadingLevel !== null &&
-          !el.querySelector('img, image')
+          findNestedImages(el).length === 0
         ) {
           const text = el.textContent?.replace(/\s+/g, ' ').trim()
           if (text && text.length <= 220) {
@@ -460,6 +610,23 @@ export async function parseEpubForContinuousScroll(
         }
 
         if (tag === 'blockquote') {
+          const imgs = findNestedImages(el)
+          for (const img of imgs) {
+            const resolvedUrl = await resolveImageUrl(
+              book,
+              imageBaseHref,
+              getImageSrc(img),
+              blobUrls,
+              imageCache
+            )
+            if (resolvedUrl) {
+              blocks.push({
+                type: 'image',
+                src: resolvedUrl,
+                alt: img.getAttribute('alt') || '',
+              })
+            }
+          }
           const { text, footnotes: blockRefs } = extractTextAndFootnotes(el, item.href)
           if (text) {
             blocks.push({
@@ -473,14 +640,15 @@ export async function parseEpubForContinuousScroll(
         }
 
         if (tag === 'p' || tag === 'li' || tag === 'pre') {
-          const imgs = Array.from(el.querySelectorAll('img, image'))
+          const imgs = findNestedImages(el)
           for (const img of imgs) {
-            const rawSrc =
-              img.getAttribute('src') ||
-              img.getAttribute('xlink:href') ||
-              img.getAttribute('href') ||
-              ''
-            const resolvedUrl = await resolveImageUrl(book, item.href, rawSrc, blobUrls)
+            const resolvedUrl = await resolveImageUrl(
+              book,
+              imageBaseHref,
+              getImageSrc(img),
+              blobUrls,
+              imageCache
+            )
             if (resolvedUrl) {
               blocks.push({
                 type: 'image',

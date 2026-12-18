@@ -437,19 +437,25 @@ export function TextReader({
           {visibleChapters.map(({ ch, idx: chIdx }) => (
             <section key={ch.id} data-ch-idx={chIdx} className="chapter-section">
               <h1 className="chapter-heading chapter-heading-major">{ch.title}</h1>
-              {ch.paragraphs.map((p, pIdx) => (
-                <p
-                  key={pIdx}
-                  data-ch-idx={chIdx}
-                  data-p-idx={pIdx}
-                  className="chapter-paragraph"
-                >
-                  {renderParagraphWithHighlights(
-                    p,
-                    highlightsByKey.get(`${chIdx}:${pIdx}`) ?? []
-                  )}
-                </p>
-              ))}
+              {ch.paragraphs.map((p, pIdx) =>
+                p.startsWith('data:image/') ? (
+                  <figure key={pIdx} className="epub-figure">
+                    <img src={p} alt="" className="epub-image" loading="lazy" />
+                  </figure>
+                ) : (
+                  <p
+                    key={pIdx}
+                    data-ch-idx={chIdx}
+                    data-p-idx={pIdx}
+                    className="chapter-paragraph"
+                  >
+                    {renderParagraphWithHighlights(
+                      p,
+                      highlightsByKey.get(`${chIdx}:${pIdx}`) ?? []
+                    )}
+                  </p>
+                )
+              )}
             </section>
           ))}
 
